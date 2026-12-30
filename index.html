@@ -1,0 +1,473 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
+<title>Murimi Market 3D Farming Simulator</title>
+<style>
+html,body{margin:0;height:100%;overflow:hidden;font-family:Arial;background:#87ceeb}
+#ui{position:fixed;top:8px;left:8px;right:8px;display:flex;justify-content:space-between;pointer-events:none;z-index:5}
+.box{background:rgba(0,0,0,.55);color:#fff;padding:8px 10px;border-radius:10px;font-size:13px}
+#msg{position:fixed;top:58px;left:50%;transform:translateX(-50%);background:rgba(0,0,0,.6);color:#fff;padding:7px 12px;border-radius:20px;z-index:5;font-size:13px;text-align:center}
+button{border:0;border-radius:12px;padding:12px 10px;font-weight:bold;background:#2e7d32;color:#fff}
+#actions{position:fixed;right:8px;bottom:92px;display:grid;grid-template-columns:1fr 1fr;gap:6px;z-index:6}
+#actions button{font-size:12px;padding:10px 6px}
+#joy{position:fixed;left:18px;bottom:22px;width:118px;height:118px;border-radius:50%;background:rgba(255,255,255,.25);z-index:6;touch-action:none}
+#stick{position:absolute;left:38px;top:38px;width:42px;height:42px;border-radius:50%;background:rgba(0,0,0,.55)}
+#gear{position:fixed;right:10px;bottom:18px;display:none;gap:6px;z-index:7}
+#gear button{padding:16px 10px}
+#front{background:#2e7d32}#reverse{background:#ef6c00}#stop{background:#c62828}
+#cropBar{position:fixed;left:50%;transform:translateX(-50%);bottom:8px;display:flex;gap:4px;z-index:6}
+#cropBar button{font-size:11px;padding:8px 6px;background:#5d4037}
+#cropBar button.sel{background:#f9a825;color:#000}
+</style>
+<script src="https://unpkg.com/three@0.160.0/build/three.min.js"></script>
+</head>
+<body>
+<div id="ui">
+<div class="box" id="stats"></div>
+<div class="box" id="mission"></div>
+</div>
+<div id="msg">Walk to a brown field. Select a crop, then tap Plant.</div>
+
+<div id="joy"><div id="stick"></div></div>
+
+<div id="actions">
+<button id="driveBtn">DRIVE</button>
+<button id="plantBtn">PLANT</button>
+<button id="waterBtn">WATER</button>
+<button id="fertBtn">FERTILIZE</button>
+<button id="harvestBtn">HARVEST</button>
+<button id="sellBtn">SELL</button>
+<button id="eggBtn">COLLECT EGGS</button>
+<button id="shopBtn">SHOP $50</button>
+</div>
+
+<div id="gear">
+<button id="front">FRONT</button>
+<button id="stop">STOP</button>
+<button id="reverse">REVERSE</button>
+</div>
+
+<div id="cropBar"></div>
+
+<script>
+let scene=new THREE.Scene();
+scene.background=new THREE.Color(0x87ceeb);
+scene.fog=new THREE.Fog(0x87ceeb,70,180);
+
+let camera=new THREE.PerspectiveCamera(60,innerWidth/innerHeight,.1,500);
+let renderer=new THREE.WebGLRenderer({antialias:true});
+renderer.setSize(innerWidth,innerHeight);
+renderer.shadowMap.enabled=true;
+document.body.appendChild(renderer.domElement);
+
+scene.add(new THREE.HemisphereLight(0xffffff,0x4a7c3a,1.1));
+let sun=new THREE.DirectionalLight(0xffffff,1.6);
+sun.position.set(40,60,20); sun.castShadow=true;
+sun.shadow.mapSize.set(1024,1024);
+scene.add(sun);
+
+function mat(c){return new THREE.MeshLambertMaterial({color:c})}
+function box(x,y,z,w,h,d,c,parent){
+ let m=new THREE.Mesh(new THREE.BoxGeometry(w,h,d),mat(c));
+ m.position.set(x,y,z); m.castShadow=true; m.receiveShadow=true;
+ (parent||scene).add(m); return m;
+}
+function cyl(x,y,z,r,h,c,parent){
+ let m=new THREE.Mesh(new THREE.CylinderGeometry(r,r,h,10),mat(c));
+ m.position.set(x,y,z); m.castShadow=true; (parent||scene).add(m); return m;
+}
+function sph(x,y,z,r,c,parent){
+ let m=new THREE.Mesh(new THREE.SphereGeometry(r,12,10),mat(c));
+ m.position.set(x,y,z); m.castShadow=true; (parent||scene).add(m); return m;
+}
+
+// Ground, road, pond, hills
+let ground=new THREE.Mesh(new THREE.PlaneGeometry(220,220),mat(0x58a447));
+ground.rotation.x=-Math.PI/2; ground.receiveShadow=true; scene.add(ground);
+box(0,.03,0,10,.06,220,0xb08954);
+box(0,.04,18,120,.06,8,0xb08954);
+let pond=cyl(38,.08,-34,10,.15,0x2196f3); pond.scale.z=.65;
+for(let i=0;i<8;i++){
+ let h=new THREE.Mesh(new THREE.ConeGeometry(18+Math.random()*12,14+Math.random()*10,7),mat(0x3f7d3a));
+ h.position.set(-95+i*27,5,-92); scene.add(h);
+}
+for(let i=0;i<45;i++){
+ let x=(Math.random()-.5)*190,z=(Math.random()-.5)*190;
+ if(Math.abs(x)<9||Math.abs(z-18)<7) continue;
+ cyl(x,1.4,z,.28,2.8,0x6d4c41);
+ sph(x,4,z,1.8+Math.random(),0x2e7d32);
+}
+
+// Houses and market
+function house(x,z,c){
+ let g=new THREE.Group(); g.position.set(x,0,z); scene.add(g);
+ box(0,1.8,0,7,3.6,6,c,g);
+ let roof=new THREE.Mesh(new THREE.ConeGeometry(5.4,2.6,4),mat(0x8d6e63));
+ roof.position.y=4.9; roof.rotation.y=Math.PI/4; roof.castShadow=true; g.add(roof);
+ box(0,1.2,3.05,1.3,2.4,.15,0x4e342e,g);
+ return g;
+}
+house(-28,-28,0xffe0b2); house(-38,-18,0xfff3e0); house(28,34,0xffccbc);
+house(42,34,0xdcedc8); house(-42,38,0xffe082);
+
+// Homestead sign
+(function(){
+ let g=new THREE.Group(); g.position.set(-18,0,10); g.rotation.y=.25; scene.add(g);
+ cyl(-3.4,1.6,0,.15,3.2,0x5d4037,g); cyl(3.4,1.6,0,.15,3.2,0x5d4037,g);
+ let cv=document.createElement('canvas'); cv.width=1024; cv.height=256;
+ let x=cv.getContext('2d');
+ x.fillStyle='#2e7d32'; x.fillRect(0,0,1024,256);
+ x.strokeStyle='#ffeb3b'; x.lineWidth=14; x.strokeRect(12,12,1000,232);
+ x.fillStyle='#fff'; x.textAlign='center'; x.font='bold 62px Arial';
+ x.fillText('WELCOME TO',512,88);
+ x.font='bold 72px Arial'; x.fillText('JOZE MAKUVIRE',512,166);
+ x.fillText('HOMESTEAD',512,236);
+ let tex=new THREE.CanvasTexture(cv);
+ let sign=new THREE.Mesh(new THREE.BoxGeometry(8,2,.25),
+ [mat(0x5d4037),mat(0x5d4037),mat(0x5d4037),mat(0x5d4037),
+ new THREE.MeshBasicMaterial({map:tex}),mat(0x5d4037)]);
+ sign.position.y=3; sign.castShadow=true; g.add(sign);
+ house(-30,-2,0xfff8e1);
+})();
+
+// Fields
+const CROPS={
+ Maize:{color:0xffd54f,leaf:0x43a047,price:18,seed:5,time:35},
+ Potatoes:{color:0xbcaaa4,leaf:0x66bb6a,price:22,seed:7,time:30},
+ Beans:{color:0x8e24aa,leaf:0x2e7d32,price:24,seed:6,time:28},
+ Butternuts:{color:0xfb8c00,leaf:0x558b2f,price:30,seed:9,time:45},
+ Sugarcane:{color:0xaed581,leaf:0x33691e,price:34,seed:10,time:55}
+};
+let selectedCrop='Maize';
+let cropBar=document.getElementById('cropBar');
+Object.keys(CROPS).forEach(name=>{
+ let b=document.createElement('button'); b.textContent=name;
+ if(name===selectedCrop)b.className='sel';
+ b.onclick=()=>{selectedCrop=name;[...cropBar.children].forEach(x=>x.classList.remove('sel'));b.classList.add('sel');msg(name+' selected')};
+ cropBar.appendChild(b);
+});
+
+let fields=[];
+for(let r=0;r<3;r++)for(let c=0;c<4;c++){
+ let x=-30+c*15,z=-58+r*13;
+ box(x,.12,z,12,.24,10,0x6d4c41);
+ for(let i=-4;i<=4;i+=2) box(x+i,.28,z,.5,.18,9.4,0x4e342e);
+ fields.push({x,z,crop:null,stage:0,water:0,fert:0,plants:new THREE.Group()});
+ scene.add(fields[fields.length-1].plants);
+}
+function drawCrop(f){
+ f.plants.clear();
+ if(!f.crop)return;
+ let info=CROPS[f.crop], s=.25+f.stage*.28;
+ for(let i=0;i<18;i++){
+  let x=f.x-4.5+(i%6)*1.8,z=f.z-3+Math.floor(i/6)*3;
+  cyl(x,s/2,z,.06,s,info.leaf,f.plants);
+  sph(x,s+.25,z,.32*s+.12,info.leaf,f.plants);
+  if(f.stage>=3) sph(x+.25,s,z+.15,.22,info.color,f.plants);
+  if(f.crop==='Sugarcane') cyl(x,s*.7,z+.2,.09,s*1.5,0x9ccc65,f.plants);
+ }
+}
+
+// Farmer and people
+function person(x,z,shirt){
+ let g=new THREE.Group(); g.position.set(x,0,z); scene.add(g);
+ cyl(0,1.05,0,.34,1.1,shirt,g);
+ sph(0,1.95,0,.34,0x6d4c41,g);
+ let l1=cyl(-.18,.35,0,.13,.7,0x263238,g),l2=cyl(.18,.35,0,.13,.7,0x263238,g);
+ let a1=cyl(-.48,1.05,0,.11,.8,shirt,g),a2=cyl(.48,1.05,0,.11,.8,shirt,g);
+ return {g,l1,l2,a1,a2,angle:Math.random()*6.28,speed:.7+Math.random(),home:[x,z]};
+}
+let farmer=person(0,8,0x1565c0);
+let people=[];
+for(let i=0;i<14;i++) people.push(person(18+Math.random()*28,24+Math.random()*18,[0xe53935,0xfbc02d,0x43a047,0x8e24aa][i%4]));
+
+// Tractor, lorry, pickup
+function vehicle(x,z,color,scale){
+ let g=new THREE.Group(); g.position.set(x,0,z); g.scale.setScalar(scale||1); scene.add(g);
+ box(0,.9,0,2.2,1,4.4,color,g);
+ box(0,1.85,-.7,1.8,1.2,1.8,0xb3e5fc,g);
+ let wheels=[];
+ [[-1.15,1.45],[1.15,1.45],[-1.15,-1.45],[1.15,-1.45]].forEach(p=>{
+  let w=cyl(p[0],.55,p[1],.55,.35,0x212121,g);
+  w.rotation.z=Math.PI/2; wheels.push(w);
+ });
+ return {g,wheels,angle:0,speed:0};
+}
+let tractor=vehicle(8,8,0x2e7d32,1.15);
+let lorry=vehicle(24,18,0xfb8c00,1.5); lorry.g.rotation.y=Math.PI/2;
+let pickup=vehicle(-24,18,0xffffff,1); pickup.g.rotation.y=Math.PI/2;
+
+// Animals
+let animals=[],eggs=[];
+function animal(type,x,z){
+ let g=new THREE.Group(); g.position.set(x,0,z); scene.add(g);
+ let colors={Cow:0xffffff,Goat:0xd7ccc8,Sheep:0xf5f5f5,Pig:0xf48fb1,Chicken:0xffffff,Duck:0xffeb3b};
+ let s=type==='Chicken'||type==='Duck'?.45:type==='Pig'?.75:1;
+ let body=sph(0,.75*s,0,.75*s,colors[type],g); body.scale.z=1.35;
+ sph(0,1*s,1*s,.38*s,colors[type],g);
+ if(type==='Cow'){sph(.35,.85,.2,.28,0x424242,g);sph(-.3,.8,-.4,.24,0x424242,g)}
+ if(type==='Chicken') sph(0,1.35*s,1*s,.16,0xe53935,g);
+ if(type==='Duck') box(0,.95*s,1.45*s,.35,.12,.45,0xfb8c00,g);
+ for(let i=0;i<4;i++) cyl(i%2?.35*s:-.35*s,.3*s,i<2?.55*s:-.55*s,.08*s,.6*s,0x5d4037,g);
+ let a={type,g,angle:Math.random()*6.28,timer:Math.random()*5,eggTimer:8+Math.random()*10};
+ animals.push(a); return a;
+}
+for(let i=0;i<5;i++)animal('Cow',-45+i*4,52);
+for(let i=0;i<6;i++)animal('Goat',35+i*3,52);
+for(let i=0;i<5;i++)animal('Sheep',-52+i*3,-8);
+for(let i=0;i<5;i++)animal('Pig',48+i*3,-8);
+for(let i=0;i<10;i++)animal('Chicken',-12+i*2,28);
+for(let i=0;i<7;i++)animal('Duck',32+i*2,-34);
+
+// Birds and fish
+let birds=[],fish=[];
+for(let i=0;i<12;i++){
+ let g=new THREE.Group(); scene.add(g);
+ let w1=box(-.5,0,0,1,.08,.35,0x37474f,g),w2=box(.5,0,0,1,.08,.35,0x37474f,g);
+ birds.push({g,w1,w2,a:Math.random()*6.28,r:35+Math.random()*45,h:22+Math.random()*12});
+}
+for(let i=0;i<10;i++){
+ let f=box(38,0.18,-34,.7,.18,.25,0xff7043);
+ fish.push({m:f,a:Math.random()*6.28,r:2+Math.random()*6});
+}
+
+// Game state
+let save=JSON.parse(localStorage.getItem('murimi3d')||'{}');
+let money=save.money??300, level=save.level??1, harvested=save.harvested??0;
+let inventory=save.inventory||{}, eggCount=save.eggs||0, upgrades=save.upgrades||0;
+let driving=false, gear=0, joyX=0, joyY=0, playerAngle=0;
+
+function msg(t){document.getElementById('msg').textContent=t}
+function persist(){
+ localStorage.setItem('murimi3d',JSON.stringify({money,level,harvested,inventory,eggs:eggCount,upgrades}));
+ updateUI();
+}
+function updateUI(){
+ let inv=Object.entries(inventory).map(x=>x[0]+':'+x[1]).join(' ')||'Empty';
+ document.getElementById('stats').innerHTML=
+ 'Money: $'+money+'<br>Level: '+level+'<br>Eggs: '+eggCount+'<br>'+inv;
+ document.getElementById('mission').innerHTML=
+ 'Mission: Harvest 5 fields<br>Progress: '+Math.min(harvested,5)+'/5<br>Mode: '+(driving?'Tractor':'Farmer');
+}
+function nearestField(){
+ let p=driving?tractor.g.position:farmer.g.position;
+ return fields.map(f=>({f,d:Math.hypot(p.x-f.x,p.z-f.z)})).sort((a,b)=>a.d-b.d)[0];
+}
+
+// Sound using Web Audio
+let audio;
+function beep(freq,dur,type){
+ try{
+  audio=audio||new (window.AudioContext||window.webkitAudioContext)();
+  let o=audio.createOscillator(),g=audio.createGain();
+  o.type=type||'sine';o.frequency.value=freq;g.gain.value=.04;
+  o.connect(g);g.connect(audio.destination);o.start();o.stop(audio.currentTime+dur);
+ }catch(e){}
+}
+
+// Actions
+document.getElementById('plantBtn').onclick=()=>{
+ let n=nearestField(); if(n.d>10)return msg('Move closer to a field');
+ if(n.f.crop)return msg('This field already has '+n.f.crop);
+ let cost=CROPS[selectedCrop].seed;
+ if(money<cost)return msg('Not enough money for seeds');
+ money-=cost;n.f.crop=selectedCrop;n.f.stage=0;n.f.water=0;n.f.fert=0;
+ drawCrop(n.f);beep(520,.15);msg(selectedCrop+' planted');persist();
+};
+document.getElementById('waterBtn').onclick=()=>{
+ let n=nearestField(); if(!n.f.crop)return msg('Plant a crop first');
+ n.f.water=1;beep(300,.25,'triangle');msg(n.f.crop+' watered. It will grow faster.');
+};
+document.getElementById('fertBtn').onclick=()=>{
+ let n=nearestField(); if(!n.f.crop)return msg('Plant a crop first');
+ if(money<8)return msg('Fertilizer costs $8');
+ money-=8;n.f.fert=1;msg('Fertilizer applied');persist();
+};
+document.getElementById('harvestBtn').onclick=()=>{
+ let n=nearestField(); if(!n.f.crop)return msg('Nothing to harvest here');
+ if(n.f.stage<3)return msg(n.f.crop+' is still growing. Stage '+n.f.stage+'/3');
+ inventory[n.f.crop]=(inventory[n.f.crop]||0)+1;
+ harvested++; if(harvested%5===0)level++;
+ msg(n.f.crop+' harvested and loaded for market');
+ n.f.crop=null;n.f.stage=0;drawCrop(n.f);beep(700,.2);persist();
+};
+document.getElementById('sellBtn').onclick=()=>{
+ let p=farmer.g.position;
+ if(Math.hypot(p.x-32,p.z-30)>22 && !driving)return msg('Go to the market shops to sell');
+ let total=eggCount*2;
+ Object.entries(inventory).forEach(([k,v])=>total+=CROPS[k].price*v);
+ if(!total)return msg('Nothing to sell yet');
+ money+=total;inventory={};eggCount=0;
+ msg('Sold produce and eggs for $'+total);beep(900,.3);persist();
+};
+document.getElementById('eggBtn').onclick=()=>{
+ let p=farmer.g.position,got=0;
+ eggs=eggs.filter(e=>{
+  if(Math.hypot(p.x-e.position.x,p.z-e.position.z)<7){scene.remove(e);got++;return false}
+  return true;
+ });
+ eggCount+=got;msg(got?'Collected '+got+' eggs':'No eggs near you. Check near chickens.');persist();
+};
+document.getElementById('shopBtn').onclick=()=>{
+ if(money<50)return msg('Upgrade costs $50');
+ money-=50;upgrades++;msg('Farm upgrade bought. Crops grow faster.');persist();
+};
+document.getElementById('driveBtn').onclick=()=>{
+ let p=farmer.g.position,t=tractor.g.position;
+ if(!driving && Math.hypot(p.x-t.x,p.z-t.z)>7)return msg('Walk to the tractor first');
+ driving=!driving;gear=0;
+ document.getElementById('gear').style.display=driving?'flex':'none';
+ document.getElementById('driveBtn').textContent=driving?'EXIT':'DRIVE';
+ msg(driving?'Driving tractor. Use left joystick to steer, right buttons for gears.':'Exited tractor');
+ beep(driving?90:160,.4,'sawtooth');updateUI();
+};
+document.getElementById('front').onclick=()=>{gear=1;msg('FRONT gear')};
+document.getElementById('reverse').onclick=()=>{gear=-1;msg('REVERSE gear')};
+document.getElementById('stop').onclick=()=>{gear=0;msg('Tractor stopped')};
+
+// Joystick
+let joy=document.getElementById('joy'),stick=document.getElementById('stick'),touchId=null;
+function setJoy(e){
+ let r=joy.getBoundingClientRect();
+ let x=e.clientX-(r.left+r.width/2),y=e.clientY-(r.top+r.height/2);
+ let d=Math.min(42,Math.hypot(x,y)),a=Math.atan2(y,x);
+ x=Math.cos(a)*d;y=Math.sin(a)*d;
+ stick.style.left=(38+x)+'px';stick.style.top=(38+y)+'px';
+ joyX=x/42;joyY=y/42;
+}
+joy.addEventListener('touchstart',e=>{touchId=e.changedTouches[0].identifier;setJoy(e.changedTouches[0])});
+joy.addEventListener('touchmove',e=>{
+ for(let t of e.changedTouches)if(t.identifier===touchId)setJoy(t);
+ e.preventDefault();
+},{passive:false});
+joy.addEventListener('touchend',()=>{
+ joyX=joyY=0;stick.style.left='38px';stick.style.top='38px';
+});
+
+// Growth timer
+setInterval(()=>{
+ fields.forEach(f=>{
+  if(f.crop&&f.stage<3&&Math.random()<(.16+f.water*.18+f.fert*.15+upgrades*.03)){
+   f.stage++;drawCrop(f);
+   if(f.stage===3)msg(f.crop+' is ready to harvest');
+  }
+ });
+},2500);
+
+let clock=new THREE.Clock(),engineTimer=0,birdTimer=0;
+function animate(){
+ requestAnimationFrame(animate);
+ let dt=Math.min(clock.getDelta(),.05),t=clock.elapsedTime;
+
+ if(driving){
+  tractor.angle-=joyX*dt*1.4*(gear===0?0:gear);
+  tractor.speed+=((gear*9)-tractor.speed)*dt*1.8;
+  tractor.g.position.x+=Math.sin(tractor.angle)*tractor.speed*dt;
+  tractor.g.position.z+=Math.cos(tractor.angle)*tractor.speed*dt;
+  tractor.g.rotation.y=tractor.angle;
+  tractor.wheels.forEach(w=>w.rotation.x+=tractor.speed*dt);
+  farmer.g.position.copy(tractor.g.position);farmer.g.position.y=1.2;
+  engineTimer+=dt;
+  if(gear!==0&&engineTimer>.35){beep(75,.18,'sawtooth');engineTimer=0}
+ }else{
+  let moving=Math.hypot(joyX,joyY)>.15;
+  if(moving){
+   playerAngle=Math.atan2(joyX,-joyY);
+   farmer.g.position.x+=joyX*dt*8;
+   farmer.g.position.z+=joyY*dt*8;
+   farmer.g.rotation.y=playerAngle;
+   farmer.l1.rotation.x=Math.sin(t*10)*.7;
+   farmer.l2.rotation.x=-Math.sin(t*10)*.7;
+   farmer.a1.rotation.x=-Math.sin(t*10)*.6;
+   farmer.a2.rotation.x=Math.sin(t*10)*.6;
+  }
+  farmer.g.position.y=0;
+ }
+ farmer.g.position.x=THREE.MathUtils.clamp(farmer.g.position.x,-95,95);
+ farmer.g.position.z=THREE.MathUtils.clamp(farmer.g.position.z,-95,95);
+ tractor.g.position.x=THREE.MathUtils.clamp(tractor.g.position.x,-95,95);
+ tractor.g.position.z=THREE.MathUtils.clamp(tractor.g.position.z,-95,95);
+
+ // Camera follows player or tractor
+ let target=driving?tractor.g.position:farmer.g.position;
+ let back=driving?17:11;
+ let desired=new THREE.Vector3(
+  target.x-Math.sin(driving?tractor.angle:playerAngle)*back,
+  driving?9:7,
+  target.z-Math.cos(driving?tractor.angle:playerAngle)*back
+ );
+ camera.position.lerp(desired,.06);
+ camera.lookAt(target.x,2,target.z);
+
+ // People walk around market
+ people.forEach((p,i)=>{
+  p.angle+=Math.sin(t*.4+i)*dt*.5;
+  p.g.position.x+=Math.sin(p.angle)*dt*p.speed;
+  p.g.position.z+=Math.cos(p.angle)*dt*p.speed;
+  if(Math.hypot(p.g.position.x-p.home[0],p.g.position.z-p.home[1])>14)p.angle+=Math.PI;
+  p.g.rotation.y=p.angle;
+  p.l1.rotation.x=Math.sin(t*7+i)*.6;p.l2.rotation.x=-Math.sin(t*7+i)*.6;
+ });
+
+ // Animals roam, graze, chickens lay eggs, ducks stay near pond
+ animals.forEach((a,i)=>{
+  a.timer-=dt;
+  if(a.timer<0){a.angle=Math.random()*6.28;a.timer=3+Math.random()*5}
+  let speed=a.type==='Chicken'?.8:.55;
+  if(Math.sin(t*.5+i)>-.2){
+   a.g.position.x+=Math.sin(a.angle)*dt*speed;
+   a.g.position.z+=Math.cos(a.angle)*dt*speed;
+  }
+  a.g.rotation.y=a.angle;
+  a.g.rotation.x=Math.sin(t*1.5+i)>.75?.18:0;
+  if(a.type==='Duck'){
+   a.g.position.x=THREE.MathUtils.clamp(a.g.position.x,29,47);
+   a.g.position.z=THREE.MathUtils.clamp(a.g.position.z,-40,-28);
+   a.g.position.y=.15+Math.sin(t*3+i)*.05;
+  }
+  if(a.type==='Chicken'){
+   a.eggTimer-=dt;
+   if(a.eggTimer<0){
+    let e=sph(a.g.position.x,.18,a.g.position.z,.18,0xffffff);
+    e.scale.y=1.25;eggs.push(e);a.eggTimer=18+Math.random()*20;
+    msg('A chicken laid an egg');
+   }
+  }
+ });
+
+ birds.forEach((b,i)=>{
+  b.a+=dt*.12;
+  b.g.position.set(Math.cos(b.a)*b.r,b.h+Math.sin(t+i)*1.5,Math.sin(b.a)*b.r);
+  b.g.rotation.y=-b.a;
+  b.w1.rotation.z=Math.sin(t*10+i)*.6;
+  b.w2.rotation.z=-Math.sin(t*10+i)*.6;
+ });
+ fish.forEach((f,i)=>{
+  f.a+=dt*.7;
+  f.m.position.set(38+Math.cos(f.a)*f.r,.18,-34+Math.sin(f.a)*f.r*.6);
+  f.m.rotation.y=-f.a;
+ });
+
+ // Lorry and pickup drive along road
+ lorry.g.position.x=Math.sin(t*.08)*55;
+ pickup.g.position.x=Math.sin(t*.11+3)*50;
+ lorry.wheels.forEach(w=>w.rotation.x+=dt*3);
+ pickup.wheels.forEach(w=>w.rotation.x+=dt*3);
+
+ birdTimer+=dt;
+ if(birdTimer>7){beep(1200+Math.random()*600,.12);birdTimer=0}
+
+ renderer.render(scene,camera);
+}
+updateUI();animate();
+
+addEventListener('resize',()=>{
+ camera.aspect=innerWidth/innerHeight;
+ camera.updateProjectionMatrix();
+ renderer.setSize(innerWidth,innerHeight);
+});
+</script>
+</body>
+</html>
